@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="el"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Γράφω με τα μάτια Pro</title>
+<style>
+:root{--bg:#0f1218;--fg:#eef1f6;--card:#1a1f29;--line:#2f3747;--ac:#5b9dff;--hi:#ffd23f}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:560px;padding:10px;background:var(--bg);color:var(--fg);font:16px system-ui,sans-serif}
+button,select{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px}
+header{display:flex;gap:10px;align-items:center}
+video{width:96px;height:96px;object-fit:cover;border-radius:50%;transform:scaleX(-1);background:#000;border:4px solid var(--line)}
+video.ok{border-color:#4ade80}video.shut{border-color:var(--hi)}
+#msg{flex:1;font-weight:600}
+meter{width:100%;height:10px}
+#out{min-height:80px;margin:8px 0;padding:12px;font-size:28px;background:var(--card);border:2px solid var(--ac);border-radius:12px;white-space:pre-wrap;word-break:break-word}
+.row{display:flex;gap:5px;border:3px solid transparent;border-radius:12px;margin-bottom:3px}
+.row button{flex:1;padding:10px 2px;font-size:19px;min-width:0;overflow:hidden}
+.row.on{border-color:var(--hi)}.row button.on{background:var(--hi);color:#000}
+.bar{display:flex;gap:6px;margin:8px 0}.bar button{flex:1}
+details{margin-top:8px}label{display:block;margin:10px 0}input[type=range]{width:100%}
+</style></head><body>
+<header><video id="video" playsinline muted></video><div id="msg">Πατήστε «Έναρξη».</div></header>
+<meter id="level" min="0" max="1" value="0"></meter>
+<div id="out" aria-live="polite"></div>
+<div class="bar"><button id="start">Έναρξη</button><button id="pause">Παύση</button><button id="copy">Αντιγραφή</button></div>
+<div id="kb"></div>
+<details><summary>Ρυθμίσεις</summary>
+<label>Ταχύτητα σάρωσης: <b></b> δευτ.<input id="speed" type="range" min="0.6" max="3" step="0.1" value="1.4"></label>
+<label>Διάρκεια κλεισίματος: <b></b> δευτ.<input id="hold" type="range" min="0.3" max="1.5" step="0.1" value="0.6"></label>
+<label>Όριο κλειστού ματιού: <b></b><input id="thr" type="range" min="0.2" max="0.8" step="0.05" value="0.5"></label>
+</details>
+<script type="module">
+const VER='0.10.14';
+const MODEL='https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+const $=id=>document.getElementById(id), video=$('video'), kb=$('kb');
+const store={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}}};
+
+/* ---------- Λέξεις ---------- */
+const WORDS='και το να η είναι δεν θα με σε για μου τι ναι όχι εγώ εσύ καλά καλημέρα καληνύχτα ευχαριστώ παρακαλώ θέλω νερό φαγητό πονάω βοήθεια γιατρό τουαλέτα κρυώνω ζεσταίνομαι κουρασμένος ύπνο σπίτι μαμά μπαμπά αγάπη σήμερα αύριο τώρα πότε πού γιατί πολύ λίγο τηλέφωνο τηλεόραση φως πόρτα παράθυρο μουσική κάτι τίποτα μπορώ έχω είμαι πάμε έλα'.split(' ');
+const plain=s=>s.normalize('NFD').replace(/\p{M}/gu,'').toUpperCase();
+function suggestions(){
+  const part=plain(text.split(/\s+/).pop());
+  const learned=text.toLowerCase().split(/[^\p{L}]+/u).filter(w=>w.length>2);
+  return [...new Set([...learned,...WORDS])].filter(w=>plain(w).startsWith(part)&&plain(w)!==part).slice(0,3);
+}
+
+/* ---------- Πληκτρολόγιο ---------- */
+let text=store.get('eyepro')||'', row=0, col=0, inRow=false, passes=0, paused=false, ready=false, last=0;
+const LETTERS=[[...'ΑΕΟΙΤΣ'],[...'ΝΡΚΠΜΥ'],[...'ΗΛΓΔΧΘ'],[...'ΦΒΩΞΖΨ']];
+const PHRASES=['Ναι','Όχι','Βοήθεια!','Πονάω','Νερό'];
+let rows=[];
+const item=(label,run)=>({label,run});
+const type=s=>()=>{text+=s};
+function speak(s){
+  if(!s||!window.speechSynthesis)return;
+  const u=new SpeechSynthesisUtterance(s);u.lang='el-GR';speechSynthesis.cancel();speechSynthesis.speak(u);
+}
+function accent(){
+  const i='ΑΕΗΙΟΥΩ'.indexOf(text.slice(-1));
+  if(text&&i>=0)text=text.slice(0,-1)+'ΆΈΉΊΌΎΏ'[i];
+}
+function build(){
+  const words=suggestions().map(w=>item(w,()=>{text=text.replace(/\S*$/,'')+w.toLocaleUpperCase('el')+' '}));
+  rows=[
+    words,
+    [item('Κενό',type(' ')),item('⌫',()=>{text=text.slice(0,-1)}),item('🔊',()=>speak(text.toLowerCase())),item('Καθαρ.',()=>{text=''})],
+    ...LETTERS.map(r=>r.map(c=>item(c,type(c)))),
+    [item('΄',accent),item('.',type('.')),item(',',type(',')),item(';',type(';')),item('!',type('!'))],
+    PHRASES.map(p=>item(p,()=>speak(p)))
+  ].filter(r=>r.length);
+  kb.replaceChildren(...rows.map(r=>{
+    const d=document.createElement('div');d.className='row';
+    d.append(...r.map(k=>{const b=document.createElement('button');b.textContent=k.label;b.onclick=()=>{press(k);restart()};return b}));
+    return d;
+  }));
+  $('out').textContent=text;store.set('eyepro',text);
+}
+function paint(){
+  [...kb.children].forEach((d,i)=>{
+    d.classList.toggle('on',!inRow&&i===row);
+    [...d.children].forEach((b,j)=>b.classList.toggle('on',inRow&&i===row&&j===col));
+  });
+}
+function press(k){k.run();build()}
+function restart(){row=0;col=0;inRow=false;last=performance.now();paint()}
+let audio;
+function beep(f){
+  if(!audio)return;
+  const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=f;g.gain.value=.15;
+  o.connect(g).connect(audio.destination);o.start();o.stop(audio.currentTime+.12);
+}
+function select(){
+  beep(880);
+  if(!inRow){inRow=true;col=0;passes=0;last=performance.now();paint()}
+  else{press(rows[row][col]);restart()}
+}
+function step(){
+  if(!inRow)row=(row+1)%rows.length;
+  else{
+    col=(col+1)%rows[row].length;
+    if(col===0&&++passes>=2)inRow=false;
+  }
+  paint();
+}
+
+/* ---------- Αναγνώριση ματιών ---------- */
+let landmarker, shutAt=0, beeped=false, frameTime=-1;
+const say=m=>{if($('msg').textContent!==m)$('msg').textContent=m};
+function onFrame(score,now){
+  const thr=+$('thr').value, hold=$('hold').value*1000;
+  $('level').value=score??0;
+  if(score===null){shutAt=0;last=now;video.className='';say('Δεν βλέπω το πρόσωπό σας.');return}
+  const shut=score>(shutAt?thr-.1:thr);  // υστέρηση για σταθερότητα
+  video.className=shut?'shut':'ok';
+  if(shut){
+    if(!shutAt){shutAt=now;beeped=false}
+    if(!beeped&&now-shutAt>=hold){beeped=true;beep(520)}
+    say(beeped?'Ανοίξτε τα μάτια':'Κλειστά…');return;
+  }
+  if(shutAt){
+    const d=now-shutAt;shutAt=0;last=now;
+    if(!paused&&d>=hold&&d<hold+2000){select();return}
+  }
+  say(paused?'Παύση':inRow?'Διαλέξτε γράμμα':'Διαλέξτε σειρά');
+  if(!paused&&now-last>=$('speed').value*1000){last=now;step()}
+}
+function loop(){
+  requestAnimationFrame(loop);
+  if(video.currentTime===frameTime)return;
+  frameTime=video.currentTime;
+  const now=performance.now(), res=landmarker.detectForVideo(video,now);
+  const shapes=res.faceBlendshapes?.[0]?.categories;
+  const get=n=>shapes.find(c=>c.categoryName===n).score;
+  onFrame(shapes?Math.min(get('eyeBlinkLeft'),get('eyeBlinkRight')):null,now);
+}
+async function start(){
+  $('start').disabled=true;
+  try{
+    audio=new AudioContext();audio.resume();
+    say('Άνοιγμα κάμερας…');
+    video.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:640,height:480}});
+    await video.play();
+    say('Φόρτωση μοντέλου…');
+    const {FaceLandmarker,FilesetResolver}=await import(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}/vision_bundle.mjs`);
+    const files=await FilesetResolver.forVisionTasks(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}/wasm`);
+    landmarker=await FaceLandmarker.createFromOptions(files,{
+      baseOptions:{modelAssetPath:MODEL},runningMode:'VIDEO',numFaces:1,outputFaceBlendshapes:true});
+    try{await navigator.wakeLock?.request('screen')}catch{}
+    ready=true;restart();loop();
+  }catch(e){
+    video.srcObject?.getTracks().forEach(t=>t.stop());
+    $('start').disabled=false;say('Σφάλμα: '+e.message);
+  }
+}
+$('start').onclick=start;
+$('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'Συνέχεια':'Παύση'};
+$('copy').onclick=()=>navigator.clipboard.writeText(text).then(()=>say('Αντιγράφηκε'),()=>say('Η αντιγραφή απέτυχε'));
+for(const i of document.querySelectorAll('input[type=range]')){
+  const b=i.parentNode.querySelector('b'), saved=store.get('eyepro-'+i.id);
+  if(saved)i.value=saved;
+  i.oninput=()=>{b.textContent=i.value;store.set('eyepro-'+i.id,i.value)};
+  b.textContent=i.value;
+}
+build();paint();
+</script></body></html>
