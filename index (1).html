@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="el"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Γράφω με τα μάτια Pro</title>
+<style>
+:root{--bg:#0f1218;--fg:#eef1f6;--card:#1a1f29;--line:#2f3747;--ac:#5b9dff;--hi:#ffd23f}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:560px;padding:10px;background:var(--bg);color:var(--fg);font:16px system-ui,sans-serif}
+button,select{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px}
+header{display:flex;gap:10px;align-items:center}
+video{width:96px;height:96px;object-fit:cover;border-radius:50%;transform:scaleX(-1);background:#000;border:4px solid var(--line)}
+video.ok{border-color:#4ade80}video.shut{border-color:var(--hi)}
+#msg{flex:1;font-weight:600}
+meter{width:100%;height:10px}
+#out{min-height:80px;margin:8px 0;padding:12px;font-size:28px;background:var(--card);border:2px solid var(--ac);border-radius:12px;white-space:pre-wrap;word-break:break-word}
+.row{display:flex;gap:5px;border:3px solid transparent;border-radius:12px;margin-bottom:3px}
+.row button{flex:1;padding:10px 2px;font-size:19px;min-width:0;overflow:hidden}
+.row.on{border-color:var(--hi)}.row button.on{background:var(--hi);color:#000}
+.bar{display:flex;gap:6px;margin:8px 0}.bar button{flex:1}
+details{margin-top:8px}label{display:block;margin:10px 0}input[type=range]{width:100%}
+</style></head><body>
+<header><video id="video" playsinline muted></video><div id="msg">Πατήστε «Έναρξη».</div></header>
+<meter id="level" min="0" max="1" value="0"></meter>
+<div id="out" aria-live="polite"></div>
+<div class="bar"><button id="start">Έναρξη</button><button id="pause">Παύση</button><button id="copy">Αντιγραφή</button></div>
+<div class="bar"><button id="mode"></button><button id="center">Κέντρο βλέμματος</button></div>
+<div id="kb"></div>
+<details><summary>Ρυθμίσεις</summary>
+<label>Ταχύτητα κίνησης: <b></b> δευτ.<input id="speed" type="range" min="0.6" max="3" step="0.1" value="1.4"></label>
+<label>Διάρκεια κλεισίματος: <b></b> δευτ.<input id="hold" type="range" min="0.3" max="1.5" step="0.1" value="0.6"></label>
+<label>Πόσο στρίβετε τα μάτια (μικρότερο = πιο ευαίσθητο): <b></b><input id="sens" type="range" min="0.1" max="0.6" step="0.05" value="0.25"></label>
+<label>Όριο κλειστού ματιού: <b></b><input id="thr" type="range" min="0.2" max="0.8" step="0.05" value="0.5"></label>
+</details>
+<script type="module">
+const VER='0.10.14';
+const MODEL='https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+const $=id=>document.getElementById(id), video=$('video'), kb=$('kb');
+const store={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}}};
+
+/* ---------- Πρόβλεψη λέξεων (τύπου T9) ---------- */
+const WORDS='και το να η ο είναι δεν θα με σε για τα την τον της του των τι ναι όχι μου σου μας σας από στο στη στον στην ένα μια έναν ότι που πως αν αλλά ή μην ας πολύ καλά καλό καλή εγώ εσύ αυτός αυτή αυτό εμείς εσείς εδώ εκεί τώρα μετά πριν πότε πού πώς γιατί ποιος πόσο θέλω θέλεις μπορώ μπορείς έχω έχεις είμαι είσαι ήμουν έχει κάνω κάνεις πάω πάμε έλα φέρε δώσε πες άνοιξε κλείσε βάλε βγάλε πάρε φώναξε περίμενε βοήθησε αγαπώ νιώθω πεινάω διψάω πονάω κρυώνω ζεσταίνομαι νυστάζω φοβάμαι χρειάζομαι θυμάμαι ξέρω βλέπω ακούω διαβάσω κοιμηθώ φάω πιω σηκωθώ καθίσω ξαπλώσω μιλήσω γυρίσω πλυθώ καλημέρα καλησπέρα καληνύχτα γεια ευχαριστώ παρακαλώ συγγνώμη εντάξει τέλεια νερό φαγητό καφέ τσάι χυμό γάλα ψωμί φρούτα σούπα φάρμακο φάρμακα χάπι γιατρό γιατρός νοσοκόμα νοσοκομείο ασθενοφόρο τουαλέτα μπάνιο κρεβάτι καρέκλα μαξιλάρι κουβέρτα ρούχα γυαλιά κινητό τηλέφωνο τηλεόραση ραδιόφωνο μουσική βιβλίο φως πόρτα παράθυρο σπίτι δωμάτιο έξω μέσα πάνω κάτω αριστερά δεξιά κεφάλι πλάτη πόδι χέρι στομάχι λαιμό στήθος μάτια αυτί δόντι πόνο πυρετό ζάλη αναπνοή μαμά μπαμπά γιαγιά παππού παιδί παιδιά γυναίκα άντρα αδελφή αδελφό φίλο φίλη οικογένεια αγάπη σήμερα αύριο χθες βράδυ πρωί μεσημέρι ώρα μέρα εβδομάδα λίγο περισσότερο αρκετά κάτι τίποτα όλα όλοι κάποιος κανείς πάλι ακόμα μόνο μαζί καλύτερα χειρότερα κουρασμένος κουρασμένη χαρούμενος λυπημένος ζέστη κρύο'.split(' ');
+const NEXT=Object.fromEntries('θέλω:να νερό φαγητό καφέ|να:πάω φάω πιω κοιμηθώ|πάω:τουαλέτα έξω σπίτι|μπορώ:να|θα:ήθελα ήθελες είμαι|δεν:μπορώ θέλω ξέρω είμαι|με:πονάει|πονάει:το η ο|πονάω:πολύ στο στην|είμαι:καλά κουρασμένος εντάξει|φέρε:μου|δώσε:μου|μου:νερό το τα|σε:αγαπώ|πολύ:καλά ωραία|τι:κάνεις ώρα|τι ώρα:είναι|πού:είναι|άνοιξε:το την|κλείσε:το την|φώναξε:τον την|τον:γιατρό|την:πόρτα τηλεόραση μαμά|το:φως παράθυρο τηλέφωνο|καλή:μέρα νύχτα|ευχαριστώ:πολύ'.split('|').map(p=>{const [k,v]=p.split(':');return [k,v.split(' ')]}));
+const START=['θέλω','ναι','όχι','καλημέρα','πονάω','μπορώ','είμαι','τι'];
+const plain=s=>s.normalize('NFD').replace(/\p{M}/gu,'').toUpperCase();
+const tokens=s=>s.toLowerCase().match(/[\p{L}\p{M}]+/gu)||[];
+let memory={uni:{},bi:{}};
+try{memory={...memory,...JSON.parse(store.get('eyepro-words')||'{}')}}catch{}
+function learn(){
+  const t=tokens(text), w=t.at(-1), prev=t.at(-2);
+  if(!w||w.length<2)return;
+  memory.uni[w]=(memory.uni[w]||0)+1;
+  if(prev){const m=memory.bi[plain(prev)]??={};m[w]=(m[w]||0)+1}
+  store.set('eyepro-words',JSON.stringify(memory));
+}
+const byCount=o=>Object.keys(o).sort((a,b)=>o[b]-o[a]);
+function suggestions(){
+  const typing=/[\p{L}\p{M}]$/u.test(text), t=tokens(text);
+  const part=typing?plain(t.pop()):'';
+  const prev=/[.;!]\s*$/.test(text)?undefined:t.at(-1);
+  const seeds=prev===undefined?START:Object.entries(NEXT).filter(([k])=>plain(k.split(' ').at(-1))===plain(prev)).flatMap(([,v])=>v);
+  const all=[...byCount(prev?memory.bi[plain(prev)]||{}:{}),...seeds,...byCount(memory.uni),...WORDS];
+  const seen=new Set();
+  return all.filter(w=>{const p=plain(w);if(seen.has(p)||!p.startsWith(part))return false;seen.add(p);return true}).slice(0,4);
+}
+
+/* ---------- Πληκτρολόγιο ---------- */
+let text=store.get('eyepro')||'', row=0, col=0, inRow=false, passes=0, paused=false, ready=false, last=0;
+const LETTERS=[[...'ΑΕΟΙΤΣ'],[...'ΝΡΚΠΜΥ'],[...'ΗΛΓΔΧΘ'],[...'ΦΒΩΞΖΨ']];
+const PHRASES=['Ναι','Όχι','Βοήθεια!','Πονάω','Νερό'];
+let rows=[];
+const item=(label,run)=>({label,run});
+const type=s=>()=>{text+=s};
+const space=()=>{if(!/\s$/.test(text))learn();text+=' '};
+const punct=c=>()=>{if(!/\s$/.test(text))learn();text=text.trimEnd()+c+' '};
+function pick(w){
+  text=text.replace(/[\p{L}\p{M}]+$/u,'');
+  if(text&&!/\s$/.test(text))text+=' ';
+  text+=w.toUpperCase();learn();text+=' ';
+}
+function speak(s){
+  if(!s||!window.speechSynthesis)return;
+  const u=new SpeechSynthesisUtterance(s);u.lang='el-GR';speechSynthesis.cancel();speechSynthesis.speak(u);
+}
+function accent(){
+  const i='ΑΕΗΙΟΥΩ'.indexOf(text.slice(-1));
+  if(text&&i>=0)text=text.slice(0,-1)+'ΆΈΉΊΌΎΏ'[i];
+}
+function build(){
+  const words=suggestions().map(w=>item(w,()=>pick(w)));
+  rows=[
+    words,
+    [item('Κενό',space),item('⌫',()=>{text=text.slice(0,-1)}),item('🔊',()=>speak(text.toLowerCase())),item('Καθαρ.',()=>{text=''})],
+    ...LETTERS.map(r=>r.map(c=>item(c,type(c)))),
+    [item('΄',accent),item('.',punct('.')),item(',',punct(',')),item(';',punct(';')),item('!',punct('!'))],
+    PHRASES.map(p=>item(p,()=>speak(p)))
+  ].filter(r=>r.length);
+  kb.replaceChildren(...rows.map(r=>{
+    const d=document.createElement('div');d.className='row';
+    d.append(...r.map(k=>{const b=document.createElement('button');b.textContent=k.label;if(k.label.length>6)b.style.fontSize='15px';b.onclick=()=>{press(k);restart()};return b}));
+    return d;
+  }));
+  $('out').textContent=text;store.set('eyepro',text);
+}
+function paint(){
+  [...kb.children].forEach((d,i)=>{
+    d.classList.toggle('on',!inRow&&i===row);
+    [...d.children].forEach((b,j)=>b.classList.toggle('on',inRow&&i===row&&j===col));
+  });
+}
+function press(k){k.run();build()}
+let mode=store.get('eyepro-mode')||'gaze', center=null, calib=null, held=null, nextMove=0;
+function restart(){
+  if(mode==='gaze'){inRow=true;row=Math.min(row,rows.length-1);col=Math.min(col,rows[row].length-1)}
+  else{row=0;col=0;inRow=false}
+  last=performance.now();paint();
+}
+function move(dir){
+  if(dir==='left'||dir==='right'){const n=rows[row].length;col=(col+(dir==='right'?1:n-1))%n}
+  else{
+    const f=(col+.5)/rows[row].length;
+    row=(row+(dir==='down'?1:rows.length-1))%rows.length;
+    col=Math.floor(f*rows[row].length);
+  }
+  paint();
+}
+function recenter(){center=null;calib=null;held=null}
+function gaze(score,now,x,y){
+  if(!center){
+    calib??={from:now+800,x:0,y:0,n:0};
+    say('Κοιτάξτε το ΚΕΝΤΡΟ του πληκτρολογίου…');
+    if(now<calib.from||score>.4)return;
+    calib.x+=x;calib.y+=y;calib.n++;
+    if(now-calib.from>1500&&calib.n>5){center={x:calib.x/calib.n,y:calib.y/calib.n};calib=null;beep(660)}
+    return;
+  }
+  say('Κοιτάξτε προς το γράμμα και κλείστε τα μάτια');
+  const t=+$('sens').value, dx=(x-center.x)/t, dy=(y-center.y)/(t*.7);
+  let dir=null;
+  if(Math.max(Math.abs(dx),Math.abs(dy))>1)dir=Math.abs(dx)>Math.abs(dy)?(dx>0?'right':'left'):(dy>0?'down':'up');
+  if(dir!==held){held=dir;nextMove=now+300;return}
+  const limit=+$('thr').value-(dir==='down'?0:.1);   // όχι κίνηση ενώ κλείνουν τα μάτια
+  if(dir&&score<limit&&now>=nextMove){move(dir);nextMove=now+$('speed').value*600}
+}
+let audio;
+function beep(f){
+  if(!audio)return;
+  const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=f;g.gain.value=.15;
+  o.connect(g).connect(audio.destination);o.start();o.stop(audio.currentTime+.12);
+}
+function select(){
+  beep(880);
+  if(mode==='gaze'){press(rows[row][col]);restart();return}
+  if(!inRow){inRow=true;col=0;passes=0;last=performance.now();paint()}
+  else{press(rows[row][col]);restart()}
+}
+function step(){
+  if(!inRow)row=(row+1)%rows.length;
+  else{
+    col=(col+1)%rows[row].length;
+    if(col===0&&++passes>=2)inRow=false;
+  }
+  paint();
+}
+
+/* ---------- Αναγνώριση ματιών ---------- */
+let landmarker, shutAt=0, beeped=false, frameTime=-1;
+const say=m=>{if($('msg').textContent!==m)$('msg').textContent=m};
+function onFrame(score,now,x,y){
+  const thr=+$('thr').value, hold=$('hold').value*1000;
+  $('level').value=score??0;
+  if(score===null){shutAt=0;last=now;video.className='';say('Δεν βλέπω το πρόσωπό σας.');return}
+  const shut=score>(shutAt?thr-.1:thr);  // υστέρηση για σταθερότητα
+  video.className=shut?'shut':'ok';
+  if(shut){
+    held=null;
+    if(!shutAt){shutAt=now;beeped=false}
+    if(!beeped&&now-shutAt>=hold){beeped=true;beep(520)}
+    say(beeped?'Ανοίξτε τα μάτια':'Κλειστά…');return;
+  }
+  if(shutAt){
+    const d=now-shutAt;shutAt=0;last=now;
+    if(!paused&&d>=hold&&d<hold+2000){select();return}
+  }
+  if(mode==='gaze'){if(paused)say('Παύση');else gaze(score,now,x,y);return}
+  say(paused?'Παύση':inRow?'Διαλέξτε γράμμα':'Διαλέξτε σειρά');
+  if(!paused&&now-last>=$('speed').value*1000){last=now;step()}
+}
+function loop(){
+  requestAnimationFrame(loop);
+  if(video.currentTime===frameTime)return;
+  frameTime=video.currentTime;
+  const now=performance.now(), res=landmarker.detectForVideo(video,now);
+  const shapes=res.faceBlendshapes?.[0]?.categories;
+  const get=n=>shapes.find(c=>c.categoryName===n).score;
+  if(!shapes){onFrame(null,now);return}
+  const avg=(a,b)=>(get(a)+get(b))/2;
+  const x=avg('eyeLookOutRight','eyeLookInLeft')-avg('eyeLookOutLeft','eyeLookInRight');  // + = δεξιά του χρήστη
+  const y=avg('eyeLookDownLeft','eyeLookDownRight')-avg('eyeLookUpLeft','eyeLookUpRight'); // + = κάτω
+  onFrame(Math.min(get('eyeBlinkLeft'),get('eyeBlinkRight')),now,x,y);
+}
+async function start(){
+  $('start').disabled=true;
+  try{
+    audio=new AudioContext();audio.resume();
+    say('Άνοιγμα κάμερας…');
+    video.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:640,height:480}});
+    await video.play();
+    say('Φόρτωση μοντέλου…');
+    const {FaceLandmarker,FilesetResolver}=await import(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}/vision_bundle.mjs`);
+    const files=await FilesetResolver.forVisionTasks(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}/wasm`);
+    landmarker=await FaceLandmarker.createFromOptions(files,{
+      baseOptions:{modelAssetPath:MODEL},runningMode:'VIDEO',numFaces:1,outputFaceBlendshapes:true});
+    try{await navigator.wakeLock?.request('screen')}catch{}
+    ready=true;recenter();restart();loop();
+  }catch(e){
+    video.srcObject?.getTracks().forEach(t=>t.stop());
+    $('start').disabled=false;say('Σφάλμα: '+e.message);
+  }
+}
+$('start').onclick=start;
+const showMode=()=>{$('mode').textContent=mode==='gaze'?'Τρόπος: Βλέμμα':'Τρόπος: Σάρωση';$('center').hidden=mode!=='gaze'};
+$('mode').onclick=()=>{mode=mode==='gaze'?'scan':'gaze';store.set('eyepro-mode',mode);showMode();recenter();restart()};
+$('center').onclick=recenter;
+$('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'Συνέχεια':'Παύση'};
+$('copy').onclick=()=>navigator.clipboard.writeText(text).then(()=>say('Αντιγράφηκε'),()=>say('Η αντιγραφή απέτυχε'));
+for(const i of document.querySelectorAll('input[type=range]')){
+  const b=i.parentNode.querySelector('b'), saved=store.get('eyepro-'+i.id);
+  if(saved)i.value=saved;
+  i.oninput=()=>{b.textContent=i.value;store.set('eyepro-'+i.id,i.value)};
+  b.textContent=i.value;
+}
+build();showMode();restart();
+</script></body></html>
